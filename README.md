@@ -1,42 +1,14 @@
 # DevSage AI
 
-**RAG-powered bug investigation tool for Python and JavaScript codebases.**  
+**A RAG-powered bug investigation tool for Python and JavaScript codebases.**
+
 Upload a repository ZIP, paste an error message, stack trace, or bug description, and get a grounded root-cause diagnosis with clickable `file:line` citations, a suggested unified diff, retrieval transparency, saved investigation history, and Markdown export.
 
 ---
 
-## Why DevSage AI?
+## Problem Solved
 
-- **Grounded, not guessed:** Every cited `filePath` and `startLine..endLine` is verified against the indexed repository files and retrieved chunks before display. If the retrieved code does not support an answer, DevSage explicitly says so instead of hallucinating.
-- **No vector database required:** Embeddings are stored as `JSON` in MySQL 8.0 and ranked in Node.js via cosine similarity, keeping the stack simple and inspectable (`Node.js + Express + MySQL`).
-- **AST-aware chunking:** Uses `tree-sitter` to parse `.py` and `.js` files by `function`, `class`, and `method` (with overlapping line-window fallback for top-level code).
-- **Hybrid retrieval:** Combines semantic vector similarity and MySQL `FULLTEXT` search using **Reciprocal Rank Fusion (RRF)**, plus automatic boosts for files and line ranges named in stack traces.
-- **Prompt-injection defense:** Repository code is wrapped in `<retrieved_code>` tags and explicitly treated as untrusted data, never instructions; all code rendered in the UI is HTML-escaped.
-
----
-
-## Architecture & Pipeline
-
-```text
-ZIP Upload ──▶ Safe Extraction (size limit, path traversal & secret filtering)
-                  │
-                  ▼
-           tree-sitter AST Chunking (functions, classes, methods + line-window fallback)
-                  │
-                  ▼
-           Embedding API ──▶ MySQL 8.0 (repositories, files + content, chunks, investigations, feedback)
-
-Bug Query  ──▶ Stack Trace Parser (extracts file:line hints & expands camel/snake keywords)
-                  │
-                  ├──▶ Vector Cosine Similarity (computed in Node)
-                  ├──▶ MySQL FULLTEXT Search
-                  │
-                  ▼
-           Reciprocal Rank Fusion (RRF) + Stack Trace File/Line Boost
-                  │
-                  ▼
-           Top-K Chunks ──▶ SSE Streaming LLM (JSON) ──▶ Citation Verification ──▶ Saved Report
-```
+Debugging unfamiliar Python or JavaScript repositories from a stack trace or vague error log wastes time jumping across files, and generic LLM chats often hallucinate file paths or line numbers. DevSage AI indexes only `.py` and `.js` source files, retrieves the exact relevant functions/classes/methods using hybrid search, and **verifies every cited file and line number** against the indexed repository before showing an answer.
 
 ---
 
@@ -53,6 +25,39 @@ Bug Query  ──▶ Stack Trace Parser (extracts file:line hints & expands came
 
 ---
 
+## Architecture
+
+```mermaid
+flowchart TD
+    A["ZIP Upload (.py / .js)"] --> B["Safe Extraction (size limit, path traversal & secret filter)"]
+    B --> C["tree-sitter AST Chunking (function, class, method + line windows)"]
+    C --> D["Embedding API"]
+    D --> E["MySQL 8.0 (repositories, files, chunks + FULLTEXT + JSON embeddings)"]
+
+    F["Bug Query / Stack Trace"] --> G["Stack Trace Parser (file:line hints + camel/snake tokens)"]
+    G --> H["Cosine Similarity in Node"]
+    G --> I["MySQL FULLTEXT Search"]
+    E --> H
+    E --> I
+    H --> J["Reciprocal Rank Fusion (RRF) + Stack Trace Boost"]
+    I --> J
+    J --> K["Top-K Chunks -> SSE Streaming LLM (JSON)"]
+    K --> L["Citation Verification (file & line range check)"]
+    L --> M["Saved Report + Code Viewer + .patch / .md Export"]
+```
+
+---
+
+## RAG Pipeline & Evaluation
+
+- **Dataset (`eval/`):** 8 Python and JavaScript modules in `eval/corpus/` paired with 16 test cases in `eval/cases.json` (8 Python, 8 JavaScript) covering stack traces, error messages, and natural-language bug descriptions with known buggy line numbers.
+- **Models:** Configurable via `.env` behind a single OpenAI-compatible provider (`src/ai/provider.js`)—tested with OpenAI (`text-embedding-3-small` + `gpt-4o-mini`), Google Gemini, and local Ollama (`nomic-embed-text` + `qwen2.5-coder:3b`).
+- **Pipeline:** `tree-sitter` AST chunking → JSON-stored embeddings + MySQL `FULLTEXT` → RRF (`1 / (60 + rank)`) with stack-trace file/line boosts → top-K chunks sent in `<retrieved_code>` tags → strict `file:line` verification.
+- **Evaluation Method:** `eval/run_eval.js` indexes the corpus into MySQL and measures **Recall@5** and **MRR** (Mean Reciprocal Rank) across three retrieval modes: `vector`, `keyword`, and `hybrid`.
+- **Results:** Run `npm run eval` against your configured MySQL 8.0 instance and embedding provider to print the live `Recall@5` and `MRR` comparison table.
+
+---
+
 ## Tech Stack
 
 | Layer | Choice |
@@ -62,88 +67,43 @@ Bug Query  ──▶ Stack Trace Parser (extracts file:line hints & expands came
 | Parsing | `tree-sitter`, `tree-sitter-python`, `tree-sitter-javascript` |
 | ZIP Handling | `multer` (memory storage), `adm-zip` (no disk execution) |
 | Frontend | EJS, Vanilla JavaScript, CSS, `highlight.js` (CDN) |
-| AI Provider | Single OpenAI-compatible module (`src/ai/provider.js`) supporting OpenAI, Gemini, or local Ollama |
+| AI Provider | Single OpenAI-compatible module (`src/ai/provider.js`) |
 | Testing | Built-in `node:test` + `node:assert/strict` (30 tests) |
 
 ---
 
-## API Endpoints
+## Key Technical Decisions
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| `GET` | `/health` | Express + MySQL health check |
-| `GET` | `/` | Main EJS workspace UI |
-| `GET` | `/api/repositories` | List indexed repositories |
-| `POST` | `/api/repositories` | Upload & index a `.zip` repository |
-| `DELETE` | `/api/repositories/:id` | Delete repository (cascades files, chunks, history) |
-| `GET` | `/api/repositories/:id/files` | File list and language stats for sidebar |
-| `GET` | `/api/repositories/:id/file?path=...` | Safe file content lookup for code viewer |
-| `POST` | `/api/investigate` | Run hybrid retrieval + grounded LLM diagnosis |
-| `POST` | `/api/investigate/stream` | SSE progress (`stage`, `token`, `result`) endpoint |
-| `GET` | `/api/repositories/:id/investigations` | List saved investigations for a repository |
-| `GET` | `/api/investigations/:id` | Load a saved investigation without calling the LLM |
-| `POST` | `/api/investigations/:id/feedback` | Save thumbs up/down rating and optional comment |
-| `GET` | `/api/investigations/:id/export` | Download investigation report as Markdown (`.md`) |
+- **No vector database:** Embeddings are stored as `JSON` in MySQL `chunks` rows and ranked in Node via `cosineSimilarity`, keeping infrastructure to Express + MySQL only.
+- **AST-aware chunking:** `tree-sitter` parses `.py` and `.js` files into `function`, `class`, and `method` chunks with exact 1-based `start_line` and `end_line`, falling back to overlapping line windows for top-level code.
+- **Grounded generation & prompt-injection defense:** Repository snippets are wrapped in `<retrieved_code>` tags as untrusted data. Every cited `filePath` and `startLine..endLine` is verified against `files.line_count` and the retrieved chunks before display.
 
 ---
 
-## Project Structure
-
-```text
-src/
-  ai/provider.js               # OpenAI-compatible embeddings + streaming/JSON LLM client
-  chunking/codeChunker.js      # tree-sitter Python & JS AST chunker + line-window fallback
-  config/env.js                # Typed .env loader
-  db/migrate.js                # Idempotent MySQL schema runner
-  db/pool.js                   # mysql2/promise pool + health check
-  db/repositoryStore.js        # Transactions, file/chunk queries, FULLTEXT, history, feedback
-  db/schema.sql                # repositories, files, chunks, investigations, investigation_feedback
-  generation/investigator.js   # Prompt builder, LLM call, strict citation verification
-  generation/reportFormatter.js# Markdown report export formatter
-  ingestion/indexService.js    # Orchestrates ZIP -> chunks -> embeddings -> MySQL
-  ingestion/zipIngestor.js     # ZIP validation, path traversal checks, secret/folder filters
-  retrieval/hybridRetriever.js # RRF + stack trace boosting + vector/keyword/hybrid modes
-  retrieval/similarity.js      # Cosine similarity in Node
-  retrieval/stackTraceParser.js# Python/JS stack trace parser & identifier tokenizer
-  public/app.js                # Vanilla JS frontend (SSE, code viewer, diff, history, feedback)
-  public/styles.css            # Responsive dark/light theme styles
-  views/index.ejs              # Server-rendered EJS template
-  app.js                       # Express routes & upload handling
-  server.js                    # Server startup & graceful shutdown
-eval/
-  corpus/                      # Sample Python & JS modules with known bugs
-  cases.json                   # 16 evaluation queries (8 Python, 8 JavaScript)
-  metrics.js                   # Recall@5 and MRR calculations
-  run_eval.js                  # Live MySQL + embedding evaluation script
-tests/
-  phase1.test.js ... phase6.test.js, ui_features.test.js
-```
-
----
-
-## Setup & Running Locally
+## Setup & Environment Variables
 
 1. **Install dependencies:**
    ```bash
    npm install
    ```
-2. **Configure environment:**
-   Copy `.env.example` to `.env` and fill in your MySQL credentials and AI provider (works with OpenAI, Google Gemini's OpenAI-compatible endpoint, or local Ollama):
-   ```env
-   PORT=3000
-   DB_HOST=127.0.0.1
-   DB_PORT=3306
-   DB_USER=root
-   DB_PASSWORD=your_mysql_password
-   DB_NAME=devsage_ai
-   DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true
+2. **Create `.env` from `.env.example`:**
 
-   # Example: Local Ollama (no API key required)
-   AI_BASE_URL=http://127.0.0.1:11434/v1
-   AI_API_KEY=
-   EMBEDDING_MODEL=nomic-embed-text
-   LLM_MODEL=qwen2.5-coder:3b
-   ```
+   | Variable | Description | Example |
+   | --- | --- | --- |
+   | `PORT` | Express server port | `3000` |
+   | `DB_HOST` | MySQL host | `127.0.0.1` |
+   | `DB_PORT` | MySQL port | `3306` |
+   | `DB_USER` | MySQL username | `root` |
+   | `DB_PASSWORD` | MySQL password | `your_password` |
+   | `DB_NAME` | Database name | `devsage_ai` |
+   | `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | Needed for local MySQL 8 `caching_sha2_password` | `true` |
+   | `AI_BASE_URL` | OpenAI-compatible API base URL | `http://127.0.0.1:11434/v1` |
+   | `AI_API_KEY` | Provider API key (blank for local Ollama) | `""` |
+   | `EMBEDDING_MODEL` | Embedding model name | `nomic-embed-text` |
+   | `LLM_MODEL` | Chat completion model name | `qwen2.5-coder:3b` |
+   | `MAX_UPLOAD_MB` | Max ZIP upload size in MB | `10` |
+   | `TOP_K_CHUNKS` | Top chunks sent to LLM | `8` |
+
 3. **Run database migrations:**
    ```bash
    npm run db:migrate
@@ -158,30 +118,23 @@ tests/
 
 ## Running Tests & Evaluation
 
-- **Unit & API tests** (`node:test`, no external DB or LLM required):
-  ```bash
-  npm test
-  ```
-- **Retrieval evaluation** (`Recall@5` and `MRR` for `vector`, `keyword`, and `hybrid` modes across 16 Python and JavaScript test cases) against live MySQL + your configured embedding model:
-  ```bash
-  npm run eval
-  ```
+```bash
+npm test       # 30 unit & API route tests (node:test, no external DB/LLM required)
+npm run eval   # Live Recall@5 and MRR evaluation (requires MySQL + embedding provider)
+```
+
+---
+
+## Screenshots & Live Demo
+
+- **Live Demo:** Local setup only (requires MySQL 8.0 and an LLM/embedding provider).
+- **Screenshots:** *Add screenshots of the Workspace, Code Viewer modal, and "How I Found This" panel in `docs/`.*
 
 ---
 
 ## Limitations
 
-- **Single-tenant, no auth:** Designed as a local/portfolio tool without user accounts or multi-user access control.
+- **Single-tenant, no auth:** Designed as a local tool without user accounts or multi-user access control.
 - **Python & JavaScript only:** Other languages in an uploaded ZIP are skipped during indexing.
-- **In-Node cosine scan:** Scanning all chunks of a repository in Node is fast for small/medium repos (thousands of chunks) but would need an ANN index or `BLOB` packing at larger scale.
+- **In-Node cosine scan:** Scanning all chunks of a repository in Node is fast for small/medium repos but would need an ANN index or `BLOB` packing at larger scale.
 - **No auto-apply or GitHub sync:** Fixes are returned as downloadable `.patch` diffs for human review rather than committed automatically.
-
----
-
-## 90-Second Demo Script
-
-1. **0:00–0:15 (Intro & Repo Upload):** Show the two-column UI, toggle Light/Dark mode, and upload a Python/JS repository `.zip`. Point out the **1. Indexing** progress pill and the **Repository Sidebar** populating with file/chunk/language stats and the clickable file tree.
-2. **0:15–0:35 (Bug Query & Live Streaming):** Paste a stack trace (e.g. a Python `KeyError` or JS `TypeError`) and click **Investigate Bug**. Highlight the **2. Retrieving → 3. Analyzing** progress pills and live token stream.
-3. **0:35–0:55 (Grounded Citations & Diff):** Click a verified `file:line` citation badge to open the **Code Viewer** modal with syntax highlighting and the cited lines scrolled into view. Close with `Esc`, then show the red/green **Suggested Fix** diff and **Download `.patch`** button.
-4. **0:55–1:15 (Transparency & Guardrails):** Expand **How I found this** to show vector score, MySQL full-text score, RRF rank, and stack-trace boost. Highlight citation verification and prompt-injection isolation.
-5. **1:15–1:30 (History, Feedback & Export):** Click **👍 Helpful** + **Export Markdown**, then click an older item in **Investigation History** to show instant reload from MySQL with zero LLM calls.
