@@ -1,0 +1,130 @@
+[
+  {
+    "id": "py-01",
+    "language": "python",
+    "expectedFilePath": "py_app/billing.py",
+    "expectedLine": 4,
+    "expectedSymbol": "apply_coupon",
+    "query": "Traceback (most recent call last):\n  File \"py_app/billing.py\", line 11, in calculate_order_total\n    discounted = apply_coupon(subtotal, coupon_code, coupons)\n  File \"py_app/billing.py\", line 4, in apply_coupon\n    discount = coupons[coupon_code]\nKeyError: 'SAVE20'"
+  },
+  {
+    "id": "py-02",
+    "language": "python",
+    "expectedFilePath": "py_app/billing.py",
+    "expectedLine": 16,
+    "expectedSymbol": "split_evenly",
+    "query": "When splitting a 100 cent bill among 3 people, the returned shares only add up to 99 cents and passing 0 people throws ZeroDivisionError."
+  },
+  {
+    "id": "py-03",
+    "language": "python",
+    "expectedFilePath": "py_app/auth.py",
+    "expectedLine": 7,
+    "expectedSymbol": "verify_signature",
+    "query": "Security audit reported non-constant-time HMAC signature string comparison in webhook verification."
+  },
+  {
+    "id": "py-04",
+    "language": "python",
+    "expectedFilePath": "py_app/auth.py",
+    "expectedLine": 12,
+    "expectedSymbol": "is_token_expired",
+    "query": "Tokens whose exp claim equals the exact current timestamp are still treated as valid instead of expired."
+  },
+  {
+    "id": "py-05",
+    "language": "python",
+    "expectedFilePath": "py_app/auth.py",
+    "expectedLine": 19,
+    "expectedSymbol": "extract_bearer_token",
+    "query": "Traceback (most recent call last):\n  File \"py_app/auth.py\", line 19, in extract_bearer_token\n    return parts[1]\nIndexError: list index out of range"
+  },
+  {
+    "id": "py-06",
+    "language": "python",
+    "expectedFilePath": "py_app/catalog.py",
+    "expectedLine": 2,
+    "expectedSymbol": "paginate_items",
+    "query": "Calling paginate_items with page=1 skips the first page of catalog results completely."
+  },
+  {
+    "id": "py-07",
+    "language": "python",
+    "expectedFilePath": "py_app/catalog.py",
+    "expectedLine": 7,
+    "expectedSymbol": "merge_user_preferences",
+    "query": "User preference overrides are leaking across requests because the shared defaults dictionary is mutated in place."
+  },
+  {
+    "id": "py-08",
+    "language": "python",
+    "expectedFilePath": "py_app/inventory.py",
+    "expectedLine": 7,
+    "expectedSymbol": "InventoryManager.reserve_item",
+    "query": "ValueError: Insufficient stock for SKU-101 even though available inventory equals the requested quantity."
+  },
+  {
+    "id": "js-01",
+    "language": "javascript",
+    "expectedFilePath": "js_app/queryHelpers.js",
+    "expectedLine": 6,
+    "expectedSymbol": "parseSortParam",
+    "query": "TypeError: Cannot read properties of undefined (reading 'toUpperCase')\n    at parseSortParam (js_app/queryHelpers.js:6:35)"
+  },
+  {
+    "id": "js-02",
+    "language": "javascript",
+    "expectedFilePath": "js_app/queryHelpers.js",
+    "expectedLine": 10,
+    "expectedSymbol": "buildSearchFilter",
+    "query": "Search filter crashes with TypeError when query parameter is undefined instead of treating it as empty string."
+  },
+  {
+    "id": "js-03",
+    "language": "javascript",
+    "expectedFilePath": "js_app/rateLimiter.js",
+    "expectedLine": 11,
+    "expectedSymbol": "RateLimiter.allowRequest",
+    "query": "RateLimiter buckets Map grows unbounded over time because old client entries are never evicted when timestamps expire."
+  },
+  {
+    "id": "js-04",
+    "language": "javascript",
+    "expectedFilePath": "js_app/users.js",
+    "expectedLine": 4,
+    "expectedSymbol": "fetchUserProfile",
+    "query": "TypeError: Cannot read properties of null (reading 'id')\n    at fetchUserProfile (js_app/users.js:4:14)"
+  },
+  {
+    "id": "js-05",
+    "language": "javascript",
+    "expectedFilePath": "js_app/users.js",
+    "expectedLine": 11,
+    "expectedSymbol": "sanitizeRedirectUrl",
+    "query": "Open redirect bug: protocol-relative URLs like //evil.com bypass the leading slash check in redirect validation."
+  },
+  {
+    "id": "js-06",
+    "language": "javascript",
+    "expectedFilePath": "js_app/users.js",
+    "expectedLine": 19,
+    "expectedSymbol": "retryAsync",
+    "query": "Passing retries=0 to retryAsync throws undefined immediately without ever invoking the callback function once."
+  },
+  {
+    "id": "js-07",
+    "language": "javascript",
+    "expectedFilePath": "js_app/checkout.js",
+    "expectedLine": 6,
+    "expectedSymbol": "computeCartTotal",
+    "query": "Cart total returns floating point precision artifacts like 19.990000000000002 instead of rounded currency amount."
+  },
+  {
+    "id": "js-08",
+    "language": "javascript",
+    "expectedFilePath": "js_app/checkout.js",
+    "expectedLine": 10,
+    "expectedSymbol": "validateWebhookTimestamp",
+    "query": "Non-numeric webhook timestamp header produces NaN in parseInt without explicit NaN validation."
+  }
+]

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DevSage AI — Bug Investigator</title>
+  <link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark.min.css"
+    id="hljsThemeLink"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="container header-inner">
+      <div>
+        <h1>DevSage AI</h1>
+        <p class="subtitle">RAG-powered bug investigation for Python &amp; JavaScript repositories</p>
+      </div>
+      <button
+        type="button"
+        id="themeToggle"
+        class="btn btn-small"
+        aria-label="Toggle dark or light theme"
+        aria-pressed="true"
+      >
+        Light Mode
+      </button>
+    </div>
+  </header>
+
+  <div class="container workspace-shell">
+    <aside id="repoSidebar" class="sidebar" aria-label="Repository Explorer and History">
+      <section class="panel sidebar-panel">
+        <div class="row-between">
+          <h2>Repository</h2>
+          <button
+            type="button"
+            id="deleteRepoBtn"
+            class="btn btn-danger btn-small"
+            aria-label="Delete selected repository"
+            disabled
+          >
+            Delete
+          </button>
+        </div>
+
+        <label class="field">
+          <span class="sr-only">Select indexed repository</span>
+          <select id="repoSelect" class="select" aria-label="Select indexed repository">
+            <% if (repositories.length === 0) { %>
+              <option value="">No repositories indexed yet</option>
+            <% } else { %>
+              <% repositories.forEach((repo) => { %>
+                <option value="<%= repo.id %>">
+                  #<%= repo.id %> — <%= repo.name %>
+                </option>
+              <% }) %>
+            <% } %>
+          </select>
+        </label>
+
+        <div id="repoStats" class="stats-grid" aria-live="polite">
+          <p class="empty-state">Select a repository to view stats and files.</p>
+        </div>
+
+        <div class="sidebar-section">
+          <h3>Files</h3>
+          <div id="fileTree" class="file-tree" role="tree" aria-label="Repository file tree">
+            <p class="empty-state">No files loaded.</p>
+          </div>
+        </div>
+
+        <div class="sidebar-section">
+          <h3>Investigation History</h3>
+          <ul id="historyList" class="history-list" aria-label="Past investigations">
+            <li class="empty-state">No investigations yet.</li>
+          </ul>
+        </div>
+      </section>
+    </aside>
+
+    <main class="main-column">
+      <% if (dbError) { %>
+        <div class="banner banner-error" role="alert">
+          Database connection error: <%= dbError %>. Check your <code>.env</code> and run <code>npm run db:migrate</code>.
+        </div>
+      <% } %>
+
+      <div class="progress-bar" aria-label="Pipeline progress" aria-live="polite">
+        <span id="stageIndexing" class="stage-pill">1. Indexing</span>
+        <span class="stage-sep" aria-hidden="true">→</span>
+        <span id="stageRetrieving" class="stage-pill">2. Retrieving</span>
+        <span class="stage-sep" aria-hidden="true">→</span>
+        <span id="stageAnalyzing" class="stage-pill">3. Analyzing</span>
+      </div>
+
+      <section class="panel">
+        <h2>1. Upload &amp; Index Repository</h2>
+        <p class="hint">Accepts <code>.zip</code> archives up to <%= maxUploadMb %> MB. Indexes <code>.py</code> and <code>.js</code> files only.</p>
+
+        <form id="uploadForm" class="stack">
+          <div class="form-row">
+            <label class="field">
+              <span>Repository Name (optional)</span>
+              <input type="text" id="repoName" name="name" placeholder="e.g. billing-service" />
+            </label>
+
+            <label class="field">
+              <span>Repository ZIP</span>
+              <input type="file" id="repoZip" name="repoZip" accept=".zip,application/zip" required />
+            </label>
+          </div>
+
+          <button type="submit" id="uploadBtn" class="btn btn-primary">Index Repository</button>
+          <div id="uploadStatus" class="status" aria-live="polite"></div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2>2. Investigate a Bug</h2>
+        <p class="hint">Paste a stack trace, error log, or bug description. DevSage cites exact files and line ranges.</p>
+
+        <form id="investigateForm" class="stack">
+          <label class="field">
+            <span>Error Message / Stack Trace / Description</span>
+            <textarea
+              id="queryText"
+              name="queryText"
+              rows="6"
+              placeholder="Traceback (most recent call last):&#10;  File &quot;src/orders.py&quot;, line 42, in calculate_total&#10;TypeError: unsupported operand type(s)..."
+              required
+            ></textarea>
+          </label>
+
+          <div class="row-between">
+            <button type="submit" id="investigateBtn" class="btn btn-primary">Investigate Bug</button>
+            <span id="investigateStatus" class="status" aria-live="polite"></span>
+          </div>
+
+          <pre id="streamPreview" class="stream-preview hidden" aria-label="Live analysis stream"></pre>
+        </form>
+      </section>
+
+      <section id="resultsSection" class="panel results-panel hidden" aria-live="polite">
+        <div class="row-between results-header">
+          <h2>3. Investigation Report</h2>
+          <div class="badges">
+            <span id="supportBadge" class="badge"></span>
+            <span id="confidenceBadge" class="badge"></span>
+            <button type="button" id="exportMdBtn" class="btn btn-small hidden">Export Markdown</button>
+          </div>
+        </div>
+
+        <div class="result-block">
+          <h3>Likely Root Cause</h3>
+          <p id="rootCauseText"></p>
+        </div>
+
+        <div class="result-block">
+          <h3>Evidence (Click a citation to inspect code)</h3>
+          <ul id="evidenceList" class="evidence-list"></ul>
+        </div>
+
+        <div class="result-block">
+          <div class="row-between">
+            <h3>Suggested Fix</h3>
+            <div class="btn-group">
+              <button type="button" id="copyDiffBtn" class="btn btn-small hidden">Copy</button>
+              <button type="button" id="downloadPatchBtn" class="btn btn-small hidden">Download .patch</button>
+            </div>
+          </div>
+          <p id="diffFallbackNote" class="hint hidden"></p>
+          <pre id="diffBlock" class="code-block"></pre>
+        </div>
+
+        <div class="result-block">
+          <h3>What Else to Check</h3>
+          <ul id="checkList" class="check-list"></ul>
+        </div>
+
+        <details class="details-block">
+          <summary>How I found this (Retrieval &amp; Verification)</summary>
+          <p id="verificationSummary" class="hint"></p>
+          <div class="table-scroll">
+            <table class="retrieval-table">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>File</th>
+                  <th>Symbol</th>
+                  <th>Lines</th>
+                  <th>Vector</th>
+                  <th>Keyword</th>
+                  <th>Stack Boost</th>
+                  <th>Final</th>
+                </tr>
+              </thead>
+              <tbody id="retrievedChunksBody"></tbody>
+            </table>
+          </div>
+        </details>
+
+        <div id="feedbackSection" class="result-block feedback-box hidden">
+          <h3>Was this investigation helpful?</h3>
+          <div class="feedback-controls">
+            <button type="button" id="thumbUpBtn" class="btn btn-small" aria-pressed="false" aria-label="Helpful (thumbs up)">👍 Helpful</button>
+            <button type="button" id="thumbDownBtn" class="btn btn-small" aria-pressed="false" aria-label="Not helpful (thumbs down)">👎 Needs Work</button>
+          </div>
+          <div class="feedback-comment-row">
+            <input type="text" id="feedbackComment" placeholder="Optional comment on accuracy or citations..." aria-label="Optional feedback comment" />
+            <button type="button" id="saveFeedbackBtn" class="btn btn-small">Save Feedback</button>
+          </div>
+          <div id="feedbackStatus" class="status" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Feature 1 & 5: Code Viewer Modal -->
+  <div id="codeViewerModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="codeViewerTitle">
+    <div class="modal-backdrop" id="codeViewerBackdrop"></div>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div>
+          <h2 id="codeViewerTitle">File Viewer</h2>
+          <p id="codeViewerMeta" class="hint"></p>
+        </div>
+        <button type="button" id="closeCodeViewerBtn" class="btn btn-small" aria-label="Close code viewer">Close (Esc)</button>
+      </div>
+      <div id="codeViewerStatus" class="status" aria-live="polite"></div>
+      <div id="codeViewerBody" class="code-viewer-body"></div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
